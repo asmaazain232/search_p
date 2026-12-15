@@ -1,0 +1,11 @@
+Threshold Comparison Experiment
+========================================
+
+Input: Original
+Otsu: 4.823 ms
+Adaptive: 19.674 ms
+
+Input: Uneven
+Otsu: 2.526 ms
+Adaptive: 21.247 ms
+

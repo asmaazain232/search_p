@@ -1,0 +1,15 @@
+Uneven Illumination Experiment
+========================================
+
+Filter: Gaussian
+PSNR: 16.07 dB
+Average Time: 2.389 ms
+
+Filter: Median
+PSNR: 16.07 dB
+Average Time: 11.381 ms
+
+Filter: Bilateral
+PSNR: 15.97 dB
+Average Time: 47.110 ms
+

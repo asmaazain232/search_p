@@ -1,0 +1,57 @@
+Motion Blur Experiment
+==================================================
+
+Test: horizontal_7
+PSNR: 31.41 dB
+Blur Time: 2.954 ms
+Otsu Time: 3.086 ms
+Adaptive Time: 17.415 ms
+
+Test: horizontal_15
+PSNR: 25.23 dB
+Blur Time: 58.101 ms
+Otsu Time: 3.094 ms
+Adaptive Time: 61.658 ms
+
+Test: horizontal_25
+PSNR: 23.02 dB
+Blur Time: 40.924 ms
+Otsu Time: 2.868 ms
+Adaptive Time: 22.394 ms
+
+Test: vertical_7
+PSNR: 29.36 dB
+Blur Time: 5.713 ms
+Otsu Time: 6.156 ms
+Adaptive Time: 22.513 ms
+
+Test: vertical_15
+PSNR: 24.58 dB
+Blur Time: 42.261 ms
+Otsu Time: 5.832 ms
+Adaptive Time: 29.082 ms
+
+Test: vertical_25
+PSNR: 22.75 dB
+Blur Time: 68.819 ms
+Otsu Time: 3.339 ms
+Adaptive Time: 20.016 ms
+
+Test: diagonal_7
+PSNR: 27.39 dB
+Blur Time: 3.535 ms
+Otsu Time: 5.263 ms
+Adaptive Time: 18.118 ms
+
+Test: diagonal_15
+PSNR: 22.66 dB
+Blur Time: 27.794 ms
+Otsu Time: 9.162 ms
+Adaptive Time: 25.181 ms
+
+Test: diagonal_25
+PSNR: 21.02 dB
+Blur Time: 31.971 ms
+Otsu Time: 2.874 ms
+Adaptive Time: 18.337 ms
+
