@@ -1,2 +1,5 @@
 __pycache__/
 *.py[cod]
+
+*.npz
+ar_wordsearch/letter_recognition/results/cells/
