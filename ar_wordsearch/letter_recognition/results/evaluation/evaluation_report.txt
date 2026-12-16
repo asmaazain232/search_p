@@ -1,0 +1,36 @@
+LETTER RECOGNITION EVALUATION
+========================================
+
+Total cells: 100
+Accuracy: 99.00%
+
+PER LETTER METRICS
+----------------------------------------
+A | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 2
+B | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 7
+C | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 6
+D | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 5
+E | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 10
+F | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 2
+G | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 4
+H | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 3
+I | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 5
+J | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 2
+K | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 1
+L | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 5
+M | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 3
+N | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 6
+O | Precision: 0.667 | Recall: 1.000 | F1: 0.800 | Support: 2
+P | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 2
+Q | Precision: 0.000 | Recall: 0.000 | F1: 0.000 | Support: 1
+R | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 12
+S | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 10
+T | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 3
+U | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 3
+V | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 3
+W | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 1
+X | Precision: 1.000 | Recall: 1.000 | F1: 1.000 | Support: 2
+
+MOST CONFUSED PAIRS
+----------------------------------------
+Actual Q -> Predicted O: 1 times

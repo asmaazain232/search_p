@@ -1,0 +1,26 @@
+LETTER RECOGNITION ERROR ANALYSIS
+========================================
+
+Total cells: 100
+Errors: 1
+Accuracy: 99.00%
+
+ERRORS
+----------------------------------------
+1. Cell (0, 5): actual Q, predicted O | top confidence 0.835 | actual rank 2 | confusable: yes
+   group: O, Q, D
+
+CONFUSED PAIRS
+----------------------------------------
+Actual Q -> Predicted O: 1 times
+
+FEATURE PROFILES FOR CONFUSABLE LETTERS
+----------------------------------------
+Letter | Holes (avg) | Aspect Ratio (avg)
+O | 1.00 | 0.880
+Q | 1.00 | 0.833
+
+NOTE
+----------------------------------------
+The task asks to analyze at least 5 errors. The current data has 1 error(s). More test cells or snapshots are needed.
+
