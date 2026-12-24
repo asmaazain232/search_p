@@ -5,6 +5,7 @@ from pathlib import Path
 
 from letter_recognition.template_builder import (
     normalize_character,
+    normalize_camera_cell,
     TEMPLATE_DIR,
     TEMPLATE_SIZE,
     LETTERS,
@@ -25,6 +26,12 @@ class LetterReader:
         self.templates = {}
 
         self.load_templates()
+
+        self._fast_matrix = None
+        self._fast_letters = None
+        self._fast_fonts = None
+
+        self._prepare_fast_matcher()
 
 
     # ======================================
@@ -98,6 +105,85 @@ class LetterReader:
         )
 
         return normalized
+
+
+    # ======================================
+    # 3.b Fast Matcher (Used By T4)
+    # ======================================
+
+    def _prepare_fast_matcher(self):
+        """
+        Stack all templates once in one normalized matrix, so the
+        normalized correlation (TM_CCOEFF_NORMED) for every cell is
+        computed with one matrix multiply instead of 104 matchTemplate
+        calls.
+        """
+
+        keys = list(self.templates.keys())
+
+        matrix = np.stack([
+            self.templates[key].astype(np.float32).ravel()
+            for key in keys
+        ])
+
+        matrix -= matrix.mean(axis=1, keepdims=True)
+
+        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
+        norms[norms == 0] = 1.0
+
+        self._fast_matrix = matrix / norms
+        self._fast_letters = [key[0] for key in keys]
+        self._fast_fonts = [key[1] for key in keys]
+
+    def recognize_cell_fast(self, cell_image, top_k=3):
+        """
+        Fast recognition for live frames (T4).
+        It uses normalize_camera_cell and the prepared template matrix.
+        """
+
+        if cell_image is None or cell_image.size == 0:
+            raise ValueError("Invalid cell image!")
+
+        if top_k <= 0 or top_k > len(LETTERS):
+            raise ValueError("Invalid top_k value!")
+
+        processed = normalize_camera_cell(
+            cell_image,
+            output_size=TEMPLATE_SIZE
+        )
+
+        vector = processed.astype(np.float32).ravel()
+        vector -= vector.mean()
+
+        norm = float(np.linalg.norm(vector))
+
+        if norm <= 0.0:
+            scores = np.zeros(len(self._fast_letters), dtype=np.float32)
+        else:
+            scores = self._fast_matrix @ (vector / norm)
+
+        best = {}
+
+        for index, score in enumerate(scores.tolist()):
+
+            letter = self._fast_letters[index]
+
+            if letter not in best or score > best[letter]["score"]:
+
+                best[letter] = {
+                    "letter": letter,
+                    "score": float(score),
+                    "confidence": max(0.0, float(score)),
+                    "font": self._fast_fonts[index]
+                }
+
+        ranked = sorted(
+            best.values(),
+            key=lambda item: item["score"],
+            reverse=True
+        )
+
+        return ranked[:top_k]
 
 
     # ======================================
