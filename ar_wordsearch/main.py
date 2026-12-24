@@ -1,338 +1,316 @@
-import cv2
-from pathlib import Path
+"""
+AR Word Search Solver - unified application (T1 + T2 + T3 + T4).
+
+Run from the ar_wordsearch folder:
+
+    python main.py --source 0 --words ../data/words/word.txt
+    python main.py --source ../sample_videos/test_video.mp4 --words ../data/words/word.txt
+    python main.py --source ../snapshot --words ../data/words/word.txt
+
+Or as a package from the project root:
+
+    python -m ar_wordsearch --source 0 --words data/words/word.txt
+
+Keys:
+    q : quit
+    p : pause / resume
+    r : reset the tracking pipeline
+    d : toggle the debug panel (recognized letters)
+    s : save a snapshot
+"""
+
+import argparse
+import json
+import sys
+import time
+from collections import deque
 from datetime import datetime
-
-from video_pipeline import (
-    UnifiedVideoSource,
-    FramePreprocessor,
-    PerformanceMonitor,
-    FilterProcessor
-)
-
-
-# ======================================
-# Configuration
-# ======================================
-
-SOURCE_TYPE = "images"  # camera / video / images
-
-CAMERA_URL = "http://192.168.20.49:8080/video"
-
-VIDEO_PATH = (
-    "C:/Users/ASUS/Desktop/AR_Word_Search/"
-    "sample_videos/test_video.mp4"
-)
-
-IMAGES_FOLDER = (
-    "C:/Users/ASUS/Desktop/AR_Word_Search/snapshot"
-)
-
-MAX_WIDTH = 800
-
-SNAPSHOTS_DIR = Path(
-    "C:/Users/ASUS/Desktop/AR_Word_Search/snapshot"
-)
-
-SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
-
-
-# ======================================
-# Select Source
-# ======================================
-
-if SOURCE_TYPE == "camera":
-    source_value = CAMERA_URL
-
-elif SOURCE_TYPE == "video":
-    source_value = VIDEO_PATH
-
-elif SOURCE_TYPE == "images":
-    source_value = IMAGES_FOLDER
-
-else:
-    raise ValueError("Unknown SOURCE_TYPE!")
-
-
-# ======================================
-# Initialize Classes
-# ======================================
-
-video_source = UnifiedVideoSource(
-    SOURCE_TYPE,
-    source_value
-)
-
-filter_processor = FilterProcessor(
-    gaussian_kernel=(3, 3),
-    median_kernel=5,
-    bilateral_d=9,
-    bilateral_sigma_color=75,
-    bilateral_sigma_space=75
-)
-
-preprocessor = FramePreprocessor(
-    max_width=MAX_WIDTH,
-    filter_processor=filter_processor,
-    default_filter="gaussian"
-)
-monitor = PerformanceMonitor(
-    fps_window=30
-)
-
-
-# ======================================
-# Open Source
-# ======================================
-
-if not video_source.open():
-    raise SystemExit("Could not open video source!")
-
-print("Source opened successfully!")
-
-
-# ======================================
-# Variables
-# ======================================
-
-paused = False
-
-last_frame = None
-last_processed = None
-last_detection = None
-
-cv2.namedWindow(
-    "Unified Video Source",
-    cv2.WINDOW_NORMAL
-)
-
-cv2.resizeWindow(
-    "Unified Video Source",
-    1100,
-    750
-)
-
-
-# ======================================
-# Main Loop
-# ======================================
-
-try:
-
-    while True:
-
-        new_frame = not paused or last_frame is None
-
-        # ----------------------------------
-        # 1. Read and Process a New Frame
-        # ----------------------------------
-
-        if new_frame:
-
-            monitor.start_frame()
-
-            # Reading
-            monitor.start_stage("Reading")
-
-            ret, frame = video_source.read()
-
-            monitor.end_stage("Reading")
-
-            if not ret or frame is None:
-
-                monitor.abort_frame()
-
-                print("End of source or reading error.")
-                break
-
-            # ----------------------------------
-            # 2. Orientation
-            # ----------------------------------
-
-            monitor.start_stage("Orientation")
-
-            if SOURCE_TYPE == "camera":
-
-                frame = cv2.rotate(
-                    frame,
-                    cv2.ROTATE_90_CLOCKWISE
-                )
-
-            monitor.end_stage("Orientation")
-
-            # ----------------------------------
-            # 3. Preprocessing
-            # ----------------------------------
-
-            monitor.start_stage("Preprocessing")
-
-            results = preprocessor.process(frame)
-
-            monitor.end_stage("Preprocessing")
-
-            # Save results
-            last_frame = results["original"]
-
-            last_processed = results["processed"]
-
-            last_detection = results["detection_gray"]
-
-            # Finish processing before display
-            monitor.finish_processing()
-
-        # ----------------------------------
-        # 4. Prepare Display Frame
-        # ----------------------------------
-
-        display_frame = cv2.cvtColor(
-            last_processed,
-            cv2.COLOR_GRAY2BGR
-        )
-
-        # ----------------------------------
-        # 5. Draw Performance Information
-        # ----------------------------------
-
-        display_frame = monitor.draw_performance(
-            display_frame
-        )
-
-        if paused:
-
-            cv2.putText(
-                display_frame,
-                "PAUSED",
-                (15, display_frame.shape[0] - 25),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.8,
-                (0, 0, 255),
-                2
-            )
-
-        # ----------------------------------
-        # 6. Display Frame
-        # ----------------------------------
-
-        if new_frame:
-            monitor.start_stage("Display")
-
-        cv2.imshow(
-            "Unified Video Source",
-            display_frame
-        )
-
-        # Images wait for a key press.
-        # Paused mode waits briefly for keyboard input.
-
-        if SOURCE_TYPE == "images" and not paused:
-            delay = 0
-
-        elif paused:
-            delay = 30
-
+from pathlib import Path
+
+import cv2
+
+BASE_DIR = Path(__file__).resolve().parent
+
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
+
+from video_pipeline import UnifiedVideoSource
+from letter_recognition.search_engine import load_words
+from tracking.pipeline import TrackingPipeline
+
+
+# ==========================================
+# 1. Arguments
+# ==========================================
+
+def parse_args():
+
+    parser = argparse.ArgumentParser(
+        description="AR Word Search Solver (T1-T4 integrated)"
+    )
+
+    parser.add_argument(
+        "--source",
+        default="0",
+        help="camera index (0), video file, or folder of images"
+    )
+    parser.add_argument(
+        "--words",
+        default=str(BASE_DIR.parent / "data" / "words" / "word.txt"),
+        help="text file with one word per line"
+    )
+    parser.add_argument(
+        "--mirror",
+        action="store_true",
+        help="mirror the frames (for webcams)"
+    )
+    parser.add_argument(
+        "--debug",
+        action="store_true",
+        help="show the debug panel with recognized letters"
+    )
+    parser.add_argument(
+        "--no-display",
+        action="store_true",
+        help="run without a window (useful on a server)"
+    )
+    parser.add_argument(
+        "--max-frames",
+        type=int,
+        default=0,
+        help="stop after this number of frames (0 = no limit)"
+    )
+    parser.add_argument(
+        "--lock-frames",
+        type=int,
+        default=3,
+        help="still frames needed before READ"
+    )
+    parser.add_argument(
+        "--read-interval",
+        type=int,
+        default=3,
+        help="frames between two tracking readings"
+    )
+    parser.add_argument(
+        "--stats",
+        default="",
+        help="optional path to save pipeline statistics as JSON"
+    )
+    parser.add_argument(
+        "--save-reads",
+        nargs="?",
+        const="auto",
+        default="",
+        help="save the warped grid image and its letters for checking"
+    )
+
+    return parser.parse_args()
+
+
+# ==========================================
+# 2. Main loop
+# ==========================================
+
+def main():
+
+    args = parse_args()
+
+    words = load_words(args.words)
+
+    source_text = str(args.source)
+
+    if source_text.isdigit():
+        source_type = "camera"
+        source_value = int(source_text)
+    elif Path(source_text).is_dir():
+        source_type = "images"
+        source_value = source_text
+    else:
+        source_type = "video"
+        source_value = source_text
+
+    video_source = UnifiedVideoSource(source_type, source_value)
+
+    if not video_source.open():
+        raise SystemExit("Could not open video source!")
+
+    if args.save_reads:
+        if args.save_reads == "auto":
+            save_reads_dir = BASE_DIR / "results" / "reads"
         else:
-            delay = 1
+            save_reads_dir = Path(args.save_reads)
+        print("Save read snapshots to:", save_reads_dir)
+    else:
+        save_reads_dir = None
 
-        key = cv2.waitKey(delay) & 0xFF
+    pipeline = TrackingPipeline(
+        words,
+        lock_frames=args.lock_frames,
+        read_interval=args.read_interval,
+        debug_reads_dir=save_reads_dir
+    )
 
-        if new_frame:
+    window_name = "AR Word Search"
+    snapshots_dir = BASE_DIR / "snapshots"
+    snapshots_dir.mkdir(parents=True, exist_ok=True)
 
-            monitor.end_stage("Display")
+    debug = args.debug
+    paused = False
+    processed = 0
 
-            # Finish the complete cycle after display/waitKey
-            monitor.finish_frame(
-                update_fps=(SOURCE_TYPE != "images")
-            )
+    frame_intervals = deque(maxlen=30)
+    previous_time = None
 
-        # ----------------------------------
-        # 7. Keyboard Controls
-        # ----------------------------------
+    print("Source:", source_type, source_value)
+    print("Words:", words)
+    print("Keys: q = quit, p = pause, r = reset, d = debug, s = snapshot")
 
-        # Quit
-        if key == ord("q"):
+    try:
 
-            print("Exiting...")
-            break
-
-        # Pause / Resume
-        elif key == ord("p"):
-
-            paused = not paused
+        while True:
 
             if paused:
+                key = cv2.waitKey(30) & 0xFF
+                if key == ord("q"):
+                    break
+                if key == ord("p"):
+                    paused = False
+                    previous_time = None
+                    print("Resumed")
+                if key == ord("r"):
+                    pipeline.reset()
+                    previous_time = None
+                    print("Pipeline reset")
+                continue
 
-                print("Video Paused")
+            ok, frame = video_source.read()
 
-            else:
+            if not ok or frame is None:
+                print("End of source.")
+                break
 
-                print("Video Resumed")
+            if args.max_frames and processed >= args.max_frames:
+                print("Max frames reached.")
+                break
 
-                # Do not include pause time in FPS history
-                monitor.reset_fps()
+            if args.mirror:
+                frame = cv2.flip(frame, 1)
 
-        # Save Snapshot
-        elif key == ord("s"):
+            start = time.perf_counter()
 
-            if last_frame is not None:
+            result = pipeline.process_frame(frame)
 
-                timestamp = datetime.now().strftime(
-                    "%Y%m%d_%H%M%S_%f"
+            now = time.perf_counter()
+
+            if previous_time is not None:
+                interval = now - previous_time
+                if interval > 0:
+                    frame_intervals.append(1.0 / interval)
+
+            previous_time = now
+
+            fps = None
+
+            if frame_intervals:
+                ordered = sorted(frame_intervals)
+                fps = ordered[len(ordered) // 2]
+
+            display = pipeline.draw_overlay(
+                frame,
+                result,
+                fps=fps,
+                debug=debug
+            )
+
+            if result["state"] == "TRACK" and result["read_this_frame"]:
+                found = result["found"]
+                print(
+                    f"frame {processed:4d} | {result['state']:5s} | "
+                    f"found {len(found['exact'])} exact, "
+                    f"{len(found['doubtful'])} doubtful | "
+                    f"covered {result['occlusion']['covered_count'] if result['occlusion'] else 0}"
+                    f" | {result['timings']['total_ms']:.1f} ms"
                 )
 
-                filename = f"snapshot_{timestamp}.jpg"
-
-                save_path = SNAPSHOTS_DIR / filename
-
-                success = cv2.imwrite(
-                    str(save_path),
-                    last_frame
-                )
-
-                if success:
-
-                    print("Snapshot saved:", save_path)
-
+            if not args.no_display:
+                try:
+                    cv2.imshow(window_name, display)
+                except cv2.error:
+                    args.no_display = True
+                    print("Display is not available, running headless.")
                 else:
+                    delay = 0 if source_type == "images" else 1
+                    key = cv2.waitKey(delay) & 0xFF
 
-                    print("Failed to save snapshot!")
+                    if key == ord("q"):
+                        print("Quit")
+                        break
+                    elif key == ord("p"):
+                        paused = True
+                        print("Paused")
+                    elif key == ord("r"):
+                        pipeline.reset()
+                        previous_time = None
+                        print("Pipeline reset")
+                    elif key == ord("d"):
+                        debug = not debug
+                        print("Debug:", debug)
+                    elif key == ord("s"):
+                        stamp = datetime.now().strftime("%Y%m%d_%H%M%S_%f")
+                        path = snapshots_dir / f"snapshot_{stamp}.jpg"
+                        if cv2.imwrite(str(path), frame):
+                            print("Snapshot saved:", path)
+
+            processed += 1
+
+            _ = start
+
+    finally:
+
+        video_source.release()
+
+        if not args.no_display:
+            try:
+                cv2.destroyAllWindows()
+            except cv2.error:
+                pass
+
+        stats = pipeline.get_stats()
+
+        print("\n========== Pipeline Statistics ==========")
+
+        print("Frames processed:", stats["frames"])
+        print("Full detections:", stats["full_detections"])
+        print("Detection ratio:", stats["detection_ratio"])
+        print("Detection successes:", stats["detection_successes"])
+        print("Reads:", stats["reads"])
+        print("Searches:", stats["searches"])
+        print("Tracked frames:", stats["tracked_frames"])
+        print("Lost events:", stats["lost_events"])
+        print("Paper swaps:", stats["swaps"])
+        print("ORB recoveries:", pipeline.tracker.orb_recoveries)
+        print("State transitions:")
+
+        for item in stats["state_summary"]["history"]:
+            print(
+                f"  frame {item['frame']:4d}: "
+                f"{item['from']} -> {item['to']} ({item['reason']})"
+            )
+
+        found = pipeline.get_found_summary()
+
+        print("Found words:", found["exact"])
+        print("Doubtful words:", found["doubtful"])
+        print("Missing words:", found["missing"])
+
+        if args.stats:
+            output_path = Path(args.stats)
+            output_path.parent.mkdir(parents=True, exist_ok=True)
+            with open(output_path, "w", encoding="utf-8") as file:
+                json.dump(stats, file, indent=2)
+            print("Statistics saved:", output_path)
 
 
-finally:
-
-    # ======================================
-    # Release Resources
-    # ======================================
-
-    video_source.release()
-
-    cv2.destroyAllWindows()
-
-    print("\nVideo source closed.")
-
-    # ======================================
-    # Final Performance Results
-    # ======================================
-
-    print("\n========== Performance Results ==========")
-
-    print(
-        "Median Pipeline FPS:",
-        round(monitor.get_median_fps(), 2)
-    )
-
-    print(
-        "Last Processing Time:",
-        round(monitor.get_processing_time(), 2),
-        "ms"
-    )
-
-    print(
-        "Last Pipeline Cycle Time:",
-        round(monitor.get_pipeline_time(), 2),
-        "ms"
-    )
-
-    print("\nLast Stage Times:")
-
-    for stage, elapsed in monitor.get_stage_times().items():
-
-        print(f"{stage}: {elapsed:.2f} ms")
+if __name__ == "__main__":
+    main()

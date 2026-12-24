@@ -129,6 +129,117 @@ def normalize_character(image, output_size=64, padding=8):
 
 
 # ==========================================
+# 2.b Normalize Camera Cell (T4)
+# ==========================================
+
+def normalize_camera_cell(image, output_size=64, padding=8):
+    """
+    Camera cell cleanup used by the fast matcher.
+
+    Same output format as normalize_character (centered black letter on a
+    white canvas), with two differences for live camera frames:
+    - every real stroke is kept (union of the dark components), not only
+      the largest component,
+    - a long thin line touching the cell border (a piece of a grid line)
+      is removed.
+    """
+
+    if image is None or image.size == 0:
+        raise ValueError("Invalid cell image!")
+
+    if len(image.shape) == 3:
+        gray = cv2.cvtColor(image, cv2.COLOR_BGR2GRAY)
+    else:
+        gray = image.copy()
+
+    gray = cv2.GaussianBlur(gray, (3, 3), 0)
+
+    _, binary = cv2.threshold(
+        gray,
+        0,
+        255,
+        cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
+    )
+
+    height, width = binary.shape
+
+    number, labels, stats, _ = cv2.connectedComponentsWithStats(
+        binary,
+        connectivity=8
+    )
+
+    if number <= 1:
+        raise ValueError("No character detected!")
+
+    keep = np.zeros_like(binary)
+
+    for label in range(1, number):
+
+        x = stats[label, cv2.CC_STAT_LEFT]
+        y = stats[label, cv2.CC_STAT_TOP]
+        w = stats[label, cv2.CC_STAT_WIDTH]
+        h = stats[label, cv2.CC_STAT_HEIGHT]
+        area = stats[label, cv2.CC_STAT_AREA]
+
+        touches_border = (
+            x <= 1
+            or y <= 1
+            or x + w >= width - 1
+            or y + h >= height - 1
+        )
+
+        thin_long = (
+            (w > 0.6 * width and h < 0.35 * height)
+            or (h > 0.6 * height and w < 0.35 * width)
+        )
+
+        if touches_border and thin_long:
+            continue
+
+        if area < 4:
+            continue
+
+        keep[labels == label] = 255
+
+    ys, xs = np.where(keep > 0)
+
+    if len(xs) == 0:
+        raise ValueError("No character detected!")
+
+    x0, x1 = int(xs.min()), int(xs.max()) + 1
+    y0, y1 = int(ys.min()), int(ys.max()) + 1
+
+    character = keep[y0:y1, x0:x1]
+
+    char_width = x1 - x0
+    char_height = y1 - y0
+
+    available = output_size - 2 * padding
+    scale = min(available / char_width, available / char_height)
+
+    new_width = max(1, round(char_width * scale))
+    new_height = max(1, round(char_height * scale))
+
+    resized = cv2.resize(
+        character,
+        (new_width, new_height),
+        interpolation=cv2.INTER_AREA
+    )
+
+    canvas = np.zeros((output_size, output_size), dtype=np.uint8)
+
+    x_offset = (output_size - new_width) // 2
+    y_offset = (output_size - new_height) // 2
+
+    canvas[
+        y_offset:y_offset + new_height,
+        x_offset:x_offset + new_width
+    ] = resized
+
+    return 255 - canvas
+
+
+# ==========================================
 # 3. Generate Single Letter Template
 # ==========================================
 

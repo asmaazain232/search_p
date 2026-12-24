@@ -4,8 +4,10 @@ from pathlib import Path
 from video_pipeline import FilterProcessor
 
 # Load latest snapshot
-image_path = Path(
-    r"C:/Users/ASUS/Desktop/AR_Word_Search/snapshot/snapshot_20261214_142156_532218.jpg"
+image_path = (
+    Path(__file__).resolve().parent.parent.parent
+    / "snapshot"
+    / "snapshot_20261214_142156_532218.jpg"
 )
 
 if not image_path.exists():

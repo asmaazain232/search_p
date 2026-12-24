@@ -20,68 +20,7 @@ from tracking.occlusion import OcclusionDetector, rotate_mask
 
 
 # ==========================================
-# 1. Fast Grid Reader Adapter (T4)
-# ==========================================
-
-class _FastGridReader:
-    """
-    T4 adapter for the T3 GridReader.
-
-    It keeps the same read_grid output, but recognizes the cells with
-    the T4 fast template matcher instead of calling the T3 recognizer
-    for every cell. All other calls go to the T3 reader unchanged.
-    """
-
-    def __init__(self, pipeline):
-        self.pipeline = pipeline
-
-    def read_grid(self, warped_grid, rows, columns, top_k=3):
-
-        cells = extract_cells(warped_grid, rows, columns)
-
-        recognized_grid = [
-            [""] * columns
-            for _ in range(rows)
-        ]
-
-        cell_results = []
-
-        for cell in cells:
-
-            row = cell["row"]
-            col = cell["col"]
-
-            candidates = self.pipeline._recognize_cell(
-                cell["image"],
-                top_k=top_k
-            )
-
-            if not candidates:
-                raise ValueError(
-                    f"No candidates for cell ({row}, {col})"
-                )
-
-            best = candidates[0]
-
-            recognized_grid[row][col] = best["letter"]
-
-            cell_results.append({
-                "row": row,
-                "col": col,
-                "letter": best["letter"],
-                "confidence": best["confidence"],
-                "similarity": best["score"],
-                "candidates": candidates
-            })
-
-        return recognized_grid, cell_results
-
-    def __getattr__(self, name):
-        return getattr(self.pipeline.reader, name)
-
-
-# ==========================================
-# 2. Tracking Pipeline (T4)
+# Tracking Pipeline (T4)
 # ==========================================
 
 class TrackingPipeline:
@@ -160,10 +99,9 @@ class TrackingPipeline:
             if search_engine is not None
             else SearchEngine()
         )
-        self._init_fast_matcher()
 
         self.orientation = (
-            OrientationResolver(_FastGridReader(self), self.engine)
+            OrientationResolver(self.reader, self.engine)
             if enable_orientation
             else None
         )
@@ -226,200 +164,6 @@ class TrackingPipeline:
             "lost_events": 0,
             "swaps": 0
         }
-
-    # --------------------------------------
-    # Fast cell recognition (T4)
-    # --------------------------------------
-
-    def _init_fast_matcher(self):
-        """
-        Prepare the T3 templates once, so the normalized correlation
-        (TM_CCOEFF_NORMED) is computed for all templates in one matrix
-        multiply. The T3 reader and templates are not changed.
-        """
-
-        self._fast_templates = False
-
-        letter_reader = getattr(self.reader, "letter_reader", None)
-        templates = getattr(letter_reader, "templates", None)
-        preprocess = getattr(letter_reader, "preprocess_cell", None)
-
-        if not templates or preprocess is None:
-            return
-
-        keys = list(templates.keys())
-
-        matrix = np.stack([
-            templates[key].astype(np.float32).ravel()
-            for key in keys
-        ])
-
-        matrix -= matrix.mean(axis=1, keepdims=True)
-
-        norms = np.linalg.norm(matrix, axis=1, keepdims=True)
-        norms[norms == 0] = 1.0
-
-        self._fast_matrix = matrix / norms
-        self._fast_letters = [key[0] for key in keys]
-        self._fast_fonts = [key[1] for key in keys]
-        self._fast_letter_reader = letter_reader
-        self._fast_templates = True
-
-    def _recognize_cell(self, cell_image, top_k=3):
-
-        if not self._fast_templates:
-            try:
-                return self.reader.letter_reader.recognize_cell(
-                    cell_image,
-                    top_k=top_k
-                )
-            except ValueError:
-                return []
-
-        try:
-            processed = self._preprocess_cell(cell_image)
-        except ValueError:
-            return []
-
-        vector = processed.astype(np.float32).ravel()
-        vector -= vector.mean()
-
-        norm = float(np.linalg.norm(vector))
-
-        if norm <= 0.0:
-            scores = np.zeros(len(self._fast_letters), dtype=np.float32)
-        else:
-            scores = self._fast_matrix @ (vector / norm)
-
-        best = {}
-
-        for index, score in enumerate(scores.tolist()):
-
-            letter = self._fast_letters[index]
-
-            if letter not in best or score > best[letter]["score"]:
-
-                best[letter] = {
-                    "letter": letter,
-                    "score": float(score),
-                    "confidence": max(0.0, float(score)),
-                    "font": self._fast_fonts[index]
-                }
-
-        ranked = sorted(
-            best.values(),
-            key=lambda item: item["score"],
-            reverse=True
-        )
-
-        return ranked[:top_k]
-
-    @staticmethod
-    def _preprocess_cell(cell_image, output_size=64, padding=8):
-        """
-        T4 cell cleanup for camera images, same output format as the T3
-        normalize_character (centered black letter on a white canvas).
-
-        Main differences from T3, which stays unchanged:
-        - every real stroke is kept (the union of the dark parts),
-          not only the largest connected component,
-        - a long thin line that touches the cell border (a piece of a
-          grid line) is removed.
-        """
-
-        if cell_image is None or cell_image.size == 0:
-            raise ValueError("Invalid cell image!")
-
-        if len(cell_image.shape) == 3:
-            gray = cv2.cvtColor(cell_image, cv2.COLOR_BGR2GRAY)
-        else:
-            gray = cell_image.copy()
-
-        gray = cv2.GaussianBlur(gray, (3, 3), 0)
-
-        _, binary = cv2.threshold(
-            gray,
-            0,
-            255,
-            cv2.THRESH_BINARY_INV + cv2.THRESH_OTSU
-        )
-
-        height, width = binary.shape
-
-        number, labels, stats, _ = cv2.connectedComponentsWithStats(
-            binary,
-            connectivity=8
-        )
-
-        if number <= 1:
-            raise ValueError("No character detected!")
-
-        keep = np.zeros_like(binary)
-
-        for label in range(1, number):
-
-            x = stats[label, cv2.CC_STAT_LEFT]
-            y = stats[label, cv2.CC_STAT_TOP]
-            w = stats[label, cv2.CC_STAT_WIDTH]
-            h = stats[label, cv2.CC_STAT_HEIGHT]
-            area = stats[label, cv2.CC_STAT_AREA]
-
-            touches_border = (
-                x <= 1
-                or y <= 1
-                or x + w >= width - 1
-                or y + h >= height - 1
-            )
-
-            thin_long = (
-                (w > 0.6 * width and h < 0.35 * height)
-                or (h > 0.6 * height and w < 0.35 * width)
-            )
-
-            if touches_border and thin_long:
-                continue
-
-            if area < 4:
-                continue
-
-            keep[labels == label] = 255
-
-        ys, xs = np.where(keep > 0)
-
-        if len(xs) == 0:
-            raise ValueError("No character detected!")
-
-        x0, x1 = int(xs.min()), int(xs.max()) + 1
-        y0, y1 = int(ys.min()), int(ys.max()) + 1
-
-        character = keep[y0:y1, x0:x1]
-
-        char_width = x1 - x0
-        char_height = y1 - y0
-
-        available = output_size - 2 * padding
-        scale = min(available / char_width, available / char_height)
-
-        new_width = max(1, round(char_width * scale))
-        new_height = max(1, round(char_height * scale))
-
-        resized = cv2.resize(
-            character,
-            (new_width, new_height),
-            interpolation=cv2.INTER_AREA
-        )
-
-        canvas = np.zeros((output_size, output_size), dtype=np.uint8)
-
-        x_offset = (output_size - new_width) // 2
-        y_offset = (output_size - new_height) // 2
-
-        canvas[
-            y_offset:y_offset + new_height,
-            x_offset:x_offset + new_width
-        ] = resized
-
-        return 255 - canvas
 
     # --------------------------------------
     # Internal state
@@ -801,10 +545,13 @@ class TrackingPipeline:
                 cell_results.append(self._empty_cell_result(row, col))
                 continue
 
-            candidates = self._recognize_cell(
-                cell["image"],
-                top_k=3
-            )
+            try:
+                candidates = self.reader.letter_reader.recognize_cell_fast(
+                    cell["image"],
+                    top_k=3
+                )
+            except ValueError:
+                candidates = []
 
             if not candidates:
                 cell_results.append(self._empty_cell_result(row, col))
@@ -822,80 +569,6 @@ class TrackingPipeline:
             })
 
         return cell_results
-
-    def _resolve_orientation_safe(self, reader_input, rows, columns, mask):
-        """
-        Same idea as T3 OrientationResolver (try 0, 90, 180, 270 degrees
-        and pick the rotation that finds the most words), but it skips
-        covered cells and unreadable cells.
-        Used when a hand is on the paper before the first reading.
-        """
-
-        best = None
-
-        for rotation in range(4):
-
-            rotated = np.rot90(reader_input, k=-rotation).copy()
-
-            if rotation % 2 == 0:
-                rotated_rows, rotated_columns = rows, columns
-            else:
-                rotated_rows, rotated_columns = columns, rows
-
-            rotated_mask = rotate_mask(mask, rotation)
-
-            cell_results = self._read_cells(
-                rotated,
-                rotated_rows,
-                rotated_columns,
-                rotated_mask
-            )
-
-            cell_grid = self.reader.to_cell_matrix(
-                cell_results,
-                rotated_rows,
-                rotated_columns
-            )
-
-            letters = self.reader.to_letter_matrix(cell_grid)
-
-            results = self.engine.search(
-                letters,
-                self.words,
-                candidates=cell_grid
-            )
-
-            exact_found = sum(
-                1 for result in results
-                if result["found"] and not result["doubtful"]
-            )
-
-            doubtful_found = sum(
-                1 for result in results if result["doubtful"]
-            )
-
-            confidence_sum = sum(
-                cell["confidence"]
-                for row in cell_grid
-                for cell in row
-            )
-
-            score = (exact_found, -doubtful_found, confidence_sum)
-
-            if best is None or score > best["score"]:
-                best = {
-                    "score": score,
-                    "rotation": rotation,
-                    "rotated_image": rotated,
-                    "cell_grid": cell_grid,
-                    "cell_results": cell_results,
-                    "letters": letters,
-                    "results": results,
-                    "exact_found": exact_found,
-                    "doubtful_found": doubtful_found
-                }
-
-        return best
 
     # --------------------------------------
     # Debug read snapshots (T4)
@@ -987,35 +660,19 @@ class TrackingPipeline:
 
         if self.enable_orientation:
 
-            try:
-                resolved = self.orientation.resolve(
-                    reader_input,
-                    self.rows,
-                    self.columns,
-                    self.words
-                )
+            resolved = self.orientation.resolve(
+                reader_input,
+                self.rows,
+                self.columns,
+                self.words,
+                mask=occlusion["mask"]
+            )
 
-                rotation = resolved["rotation"]
-                rotated_warped = resolved["rotated_image"]
-                cell_grid = resolved["cell_grid"]
-                letters = resolved["letters"]
-                cell_results_flat = self._cell_results_from_grid(cell_grid)
-
-            except ValueError:
-                # A covered cell may have no readable character.
-                # Use the occlusion aware orientation resolution.
-                resolved = self._resolve_orientation_safe(
-                    reader_input,
-                    self.rows,
-                    self.columns,
-                    occlusion["mask"]
-                )
-
-                rotation = resolved["rotation"]
-                rotated_warped = resolved["rotated_image"]
-                cell_grid = resolved["cell_grid"]
-                letters = resolved["letters"]
-                cell_results_flat = resolved["cell_results"]
+            rotation = resolved["rotation"]
+            rotated_warped = resolved["rotated_image"]
+            cell_grid = resolved["cell_grid"]
+            letters = resolved["letters"]
+            cell_results_flat = resolved["cell_results"]
 
         else:
             rotation = 0
