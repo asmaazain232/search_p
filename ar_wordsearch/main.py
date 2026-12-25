@@ -1,5 +1,5 @@
 """
-AR Word Search Solver - unified application (T1 + T2 + T3 + T4).
+AR Word Search Solver - unified application (T1 + T2 + T3 + T4 + T5).
 
 Run from the ar_wordsearch folder:
 
@@ -37,6 +37,7 @@ if str(BASE_DIR) not in sys.path:
 from video_pipeline import UnifiedVideoSource
 from letter_recognition.search_engine import load_words
 from tracking.pipeline import TrackingPipeline
+from ar_projection import ARCompositor
 
 
 # ==========================================
@@ -44,9 +45,8 @@ from tracking.pipeline import TrackingPipeline
 # ==========================================
 
 def parse_args():
-
     parser = argparse.ArgumentParser(
-        description="AR Word Search Solver (T1-T4 integrated)"
+        description="AR Word Search Solver (T1-T5 integrated)"
     )
 
     parser.add_argument(
@@ -113,7 +113,6 @@ def parse_args():
 # ==========================================
 
 def main():
-
     args = parse_args()
 
     words = load_words(args.words)
@@ -151,6 +150,10 @@ def main():
         debug_reads_dir=save_reads_dir
     )
 
+    # T5: draw the found words in the rectified grid, then project them
+    # onto the camera frame using the pose estimated by the T4 tracker.
+    ar_compositor = ARCompositor(alpha=0.78, show_status=True)
+
     window_name = "AR Word Search"
     snapshots_dir = BASE_DIR / "snapshots"
     snapshots_dir.mkdir(parents=True, exist_ok=True)
@@ -167,9 +170,7 @@ def main():
     print("Keys: q = quit, p = pause, r = reset, d = debug, s = snapshot")
 
     try:
-
         while True:
-
             if paused:
                 key = cv2.waitKey(30) & 0xFF
                 if key == ord("q"):
@@ -223,6 +224,21 @@ def main():
                 debug=debug
             )
 
+            # T5 integration: result["results"] comes from T3 SearchEngine;
+            # occlusion_mask comes from T4; H_from_warp comes from T4 PoseTracker.
+            H_from_warp = (
+                pipeline.tracker.H_from_warp
+                if pipeline.tracker.active
+                else None
+            )
+            display = ar_compositor.draw(
+                display,
+                result,
+                H_from_warp=H_from_warp,
+                fps=fps,
+                warp_size=pipeline.warp_size
+            )
+
             if result["state"] == "TRACK" and result["read_this_frame"]:
                 found = result["found"]
                 print(
@@ -267,7 +283,6 @@ def main():
             _ = start
 
     finally:
-
         video_source.release()
 
         if not args.no_display:
