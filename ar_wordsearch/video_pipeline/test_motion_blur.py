@@ -9,7 +9,11 @@ from pathlib import Path
 # 1. SETTINGS
 # =====================================
 
-IMAGE_PATH = r"C:/Users/ASUS/Desktop/AR_Word_Search/snapshot/snapshot_20261214_142156_532218.jpg"
+IMAGE_PATH = (
+    Path(__file__).resolve().parent.parent.parent
+    / "snapshot"
+    / "snapshot_20261214_142156_532218.jpg"
+)
 
 OUTPUT_DIR = Path("motion_blur_results")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)

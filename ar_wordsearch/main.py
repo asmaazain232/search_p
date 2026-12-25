@@ -45,7 +45,6 @@ from ar_projection import ARCompositor
 # ==========================================
 
 def parse_args():
-
     parser = argparse.ArgumentParser(
         description="AR Word Search Solver (T1-T5 integrated)"
     )
@@ -114,7 +113,6 @@ def parse_args():
 # ==========================================
 
 def main():
-
     args = parse_args()
 
     words = load_words(args.words)
@@ -172,9 +170,7 @@ def main():
     print("Keys: q = quit, p = pause, r = reset, d = debug, s = snapshot")
 
     try:
-
         while True:
-
             if paused:
                 key = cv2.waitKey(30) & 0xFF
                 if key == ord("q"):
@@ -287,7 +283,6 @@ def main():
             _ = start
 
     finally:
-
         video_source.release()
 
         if not args.no_display:

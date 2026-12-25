@@ -12,8 +12,10 @@ from video_pipeline import FilterProcessor
 # ======================================
 
 # ضع مسار الصورة النظيفة هنا
-IMAGE_PATH = Path(
-    r"C:/Users/ASUS/Desktop/AR_Word_Search/snapshot/snapshot_20261214_142156_532218.jpg"
+IMAGE_PATH = (
+    Path(__file__).resolve().parent.parent.parent
+    / "snapshot"
+    / "snapshot_20261214_142156_532218.jpg"
 )
 
 OUTPUT_DIR = Path("filter_comparison_results")

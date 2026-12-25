@@ -1,5 +1,6 @@
 
 import cv2
+from pathlib import Path
 
 from grid_detection.grid_detector import GridDetector
 
@@ -22,7 +23,11 @@ def resize_for_display(image, max_width=900, max_height=650):
         interpolation=cv2.INTER_AREA
     )
 # Image path
-image_path = "C:/Users/ASUS/Desktop/AR_Word_Search/snapshot/snapshot_20261214_142156_532218.jpg"
+image_path = str(
+    Path(__file__).resolve().parent.parent.parent
+    / "snapshot"
+    / "snapshot_20261214_142156_532218.jpg"
+)
 
 # Load image
 image = cv2.imread(image_path)
